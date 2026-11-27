@@ -1,2 +1,3 @@
 node_modules
 proposer_wallet.json
+*.exec.ts

@@ -4,7 +4,7 @@ import { Connection  } from "@solana/web3.js";
 import { buildAndSendTransaction, setRpc } from "@orca-so/tx-sender";
 import { getNextTransactionIndex, getVaultPda, createSquadsVaultTransactionInstruction } from "./squads_utils";
 
-import proposerWalletSecret from "../proposer_wallet_banana.json";
+import proposerWalletSecret from "../proposer_wallet.json";
 
 const ORCA_WP_OPS_MULTI_SIG_WALLET = address("5J.................");
 const ORCA_WP_CONFIG = address("2LecshUwdy9xi7meFgHtFJQNSKk4KdTrcpvaB56dP2NQ");
