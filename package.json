@@ -17,6 +17,8 @@
   "homepage": "https://github.com/yugure-orca/sdk-with-squads#readme",
   "description": "",
   "dependencies": {
+    "@ledgerhq/hw-app-solana": "7.10.5",
+    "@ledgerhq/hw-transport-node-hid": "6.33.5",
     "@orca-so/tx-sender": "^1.0.2",
     "@orca-so/whirlpools": "^4.0.0",
     "@orca-so/whirlpools-client": "^4.0.0",

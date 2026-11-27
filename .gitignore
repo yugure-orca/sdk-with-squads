@@ -1,3 +1,4 @@
 node_modules
 proposer_wallet.json
+orca_multisig_pda.json
 *.exec.ts

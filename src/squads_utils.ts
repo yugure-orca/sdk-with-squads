@@ -21,6 +21,15 @@ export function getTransactionPda(multisigPda: Address, transactionIndex: number
   return address(transactionPda.toBase58());
 }
 
+export function getProposalPda(multisigPda: Address, transactionIndex: number): Address {
+  const web3jsMultisigPda = new PublicKey(multisigPda);
+  const [proposalPda] = multisig.getProposalPda({
+    multisigPda: web3jsMultisigPda,
+    transactionIndex: BigInt(transactionIndex),
+  });
+  return address(proposalPda.toBase58());
+}
+
 export function getVaultPda(multisigPda: Address, vaultIndex: number): Address {
   const web3jsMultisigPda = new PublicKey(multisigPda);
   const [vaultPda] = multisig.getVaultPda({
@@ -68,6 +77,52 @@ export function createSquadsVaultTransactionInstruction(
   });
 
   return convertWeb3jsInstructionToKitInstruction(ix);
+}
+
+export function createSquadsConfigTransactionInstructions(
+  multisigPda: Address,
+  transactionIndex: number,
+  creator: Address,
+  actions: multisig.types.ConfigAction[],
+  rentPayer: Address = creator,
+): IInstruction[] {
+  return createSquadsConfigTransactionWeb3Instructions(
+    multisigPda,
+    transactionIndex,
+    creator,
+    actions,
+    rentPayer,
+  ).map(convertWeb3jsInstructionToKitInstruction);
+}
+
+export function createSquadsConfigTransactionWeb3Instructions(
+  multisigPda: Address,
+  transactionIndex: number,
+  creator: Address,
+  actions: multisig.types.ConfigAction[],
+  rentPayer: Address = creator,
+): TransactionInstruction[] {
+  const web3jsMultisigPda = new PublicKey(multisigPda);
+  const web3jsCreator = new PublicKey(creator);
+  const web3jsRentPayer = new PublicKey(rentPayer);
+  const index = BigInt(transactionIndex);
+
+  return [
+    multisig.instructions.configTransactionCreate({
+      multisigPda: web3jsMultisigPda,
+      transactionIndex: index,
+      creator: web3jsCreator,
+      rentPayer: web3jsRentPayer,
+      actions,
+    }),
+    multisig.instructions.proposalCreate({
+      multisigPda: web3jsMultisigPda,
+      transactionIndex: index,
+      creator: web3jsCreator,
+      rentPayer: web3jsRentPayer,
+      isDraft: false,
+    }),
+  ];
 }
 
 function convertKitInstructionToWeb3jsInstruction(instruction: IInstruction): TransactionInstruction {
