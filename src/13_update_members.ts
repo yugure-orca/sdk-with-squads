@@ -24,10 +24,14 @@ import multisigPda from "../orca_multisig_pda.json";
 
 const MULTISIG_PDA = address(multisigPda.multisigPda);
 
-// Added as voters (Permission.Vote, mask 2). Edit this list before running.
-// The reference transaction also added two Initiate|Execute members (mask 5); those are not included here.
-const VOTERS: Address[] = [
-    address("..."),
+// proposer = Initiate, voter = Vote, executor = Execute.
+const MEMBERS_TO_ADD: AddedMember[] = [
+  // { address: address("..."), proposer: false, voter: true, executor: false },
+];
+
+const MEMBERS_TO_REMOVE: Address[] = [
+  address(""),
+  // address("..."),
 ];
 
 // 44/501/0: BIP-44/Solana/1st account
@@ -37,13 +41,26 @@ const JITO_TIP_LAMPORTS = 10_000n;
 const PREVIEW_COMPUTE_UNIT_LIMIT = 1_400_000;
 const FEE_PROBE_DESTINATION = new PublicKey("DttWaMuVvTiduZRnguLF7jNxTgiMBZ1hyAumKUiL2KRL");
 
+type AddedMember = {
+  address: Address;
+  proposer: boolean;
+  voter: boolean;
+  executor: boolean;
+};
+
 async function main() {
-  if (VOTERS.length === 0) {
-    throw new Error("VOTERS is empty");
+  if (MEMBERS_TO_ADD.length === 0 && MEMBERS_TO_REMOVE.length === 0) {
+    throw new Error("MEMBERS_TO_ADD and MEMBERS_TO_REMOVE are empty");
   }
-  const uniqueVoters = new Set(VOTERS);
-  if (uniqueVoters.size !== VOTERS.length) {
-    throw new Error("VOTERS contains duplicates");
+  const addAddresses = MEMBERS_TO_ADD.map((member) => member.address);
+  const allAddresses = [...addAddresses, ...MEMBERS_TO_REMOVE];
+  if (new Set(allAddresses).size !== allAddresses.length) {
+    throw new Error("a member address is listed more than once");
+  }
+  for (const member of MEMBERS_TO_ADD) {
+    if (!member.proposer && !member.voter && !member.executor) {
+      throw new Error(`${member.address} has no permissions`);
+    }
   }
 
   const rpcUrl = process.env.RPC_ENDPOINT_URL;
@@ -61,9 +78,13 @@ async function main() {
     new PublicKey(MULTISIG_PDA),
   );
   const existingMembers = new Set(multisigInfo.members.map((member) => member.key.toBase58()));
-  const alreadyMembers = VOTERS.filter((voter) => existingMembers.has(voter));
+  const alreadyMembers = addAddresses.filter((member) => existingMembers.has(member));
   if (alreadyMembers.length > 0) {
-    throw new Error(`already members, remove them from VOTERS:\n${alreadyMembers.join("\n")}`);
+    throw new Error(`already members, remove them from MEMBERS_TO_ADD:\n${alreadyMembers.join("\n")}`);
+  }
+  const missingMembers = MEMBERS_TO_REMOVE.filter((member) => !existingMembers.has(member));
+  if (missingMembers.length > 0) {
+    throw new Error(`not members, remove them from MEMBERS_TO_REMOVE:\n${missingMembers.join("\n")}`);
   }
 
   console.log("Unlock the Ledger, open the Solana app, and enable blind signing.");
@@ -89,13 +110,19 @@ async function main() {
     const nextTransactionIndex = await getNextTransactionIndex(web3jsConnection, MULTISIG_PDA);
     const transactionPda = getTransactionPda(MULTISIG_PDA, nextTransactionIndex);
     const proposalPda = getProposalPda(MULTISIG_PDA, nextTransactionIndex);
-    const actions: multisig.types.ConfigAction[] = VOTERS.map((voter) => ({
-      __kind: "AddMember",
-      newMember: {
-        key: new PublicKey(voter),
-        permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Vote]),
-      },
-    }));
+    const actions: multisig.types.ConfigAction[] = [
+      ...MEMBERS_TO_REMOVE.map((member): multisig.types.ConfigAction => ({
+        __kind: "RemoveMember",
+        oldMember: new PublicKey(member),
+      })),
+      ...MEMBERS_TO_ADD.map((member): multisig.types.ConfigAction => ({
+        __kind: "AddMember",
+        newMember: {
+          key: new PublicKey(member.address),
+          permissions: memberPermissions(member),
+        },
+      })),
+    ];
     const web3Instructions = createSquadsConfigTransactionWeb3Instructions(
       MULTISIG_PDA,
       nextTransactionIndex,
@@ -116,9 +143,13 @@ async function main() {
     console.log("priority fee lamports:", PRIORITY_FEE_LAMPORTS.toString());
     console.log("jito tip lamports:", JITO_TIP_LAMPORTS.toString());
     console.log("rent payer: proposer");
-    console.log("voters:");
-    for (const voter of VOTERS) {
-      console.log(`- ${voter}`);
+    console.log("members to add:");
+    for (const member of MEMBERS_TO_ADD) {
+      console.log(`- ${member.address} ${permissionLabels(member)} (mask ${memberPermissions(member).mask})`);
+    }
+    console.log("members to remove:");
+    for (const member of MEMBERS_TO_REMOVE) {
+      console.log(`- ${member}`);
     }
 
     const instructions = createSquadsConfigTransactionInstructions(
@@ -149,6 +180,23 @@ async function main() {
   } finally {
     await transport.close();
   }
+}
+
+function memberPermissions(member: AddedMember): multisig.types.Permissions {
+  const permissions: multisig.types.Permission[] = [];
+  if (member.proposer) permissions.push(multisig.types.Permission.Initiate);
+  if (member.voter) permissions.push(multisig.types.Permission.Vote);
+  if (member.executor) permissions.push(multisig.types.Permission.Execute);
+  return multisig.types.Permissions.fromPermissions(permissions);
+}
+
+function permissionLabels(member: AddedMember): string {
+  const labels = [
+    member.proposer ? "proposer" : "",
+    member.voter ? "voter" : "",
+    member.executor ? "executor" : "",
+  ].filter((label) => label.length > 0);
+  return labels.join(",");
 }
 
 function createLedgerSigner(
@@ -211,7 +259,7 @@ async function preflight(
     ],
   }).compileToV0Message();
   if (probe.serialize().length > 1000) {
-    throw new Error("transaction is too large; split VOTERS into smaller batches");
+    throw new Error("transaction is too large; split the member lists into smaller batches");
   }
 
   const simulation = await connection.simulateTransaction(new VersionedTransaction(probe), {
